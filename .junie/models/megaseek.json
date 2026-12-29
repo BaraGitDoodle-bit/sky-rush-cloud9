@@ -1,0 +1,1 @@
+{"id":"deepseek-v4.1-flash","baseUrl":"https://api.megaseek.dev/v1/chat/completions","displayName":"Megaseek DeepSeek","providerName":"Megaseek","apiType":"OpenAICompletion","apiKey":"${MEGASEEK_API_KEY}","extraHeaders":{"User-Agent":"Mozilla/5.0"},"temperature":0,"maxContextLength":128000}
