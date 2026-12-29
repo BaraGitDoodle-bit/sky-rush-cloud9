@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Sky Rush — 45-Second Booth Reflex Game</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: #06121f; color: #eaf6ff;
+         min-height: 100vh; display: flex; flex-direction: column; align-items: center; padding: 16px; }
+  h1 { font-size: clamp(28px, 6vw, 48px); letter-spacing: .04em; }
+  h1 span { color: #38b6ff; }
+  .tag { color: #9fc7e8; margin: 4px 0 14px; text-align: center; }
+  #hud { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; margin-bottom: 12px; }
+  .stat { background: #0c2238; border: 1px solid #1d4a73; border-radius: 12px; padding: 8px 18px; text-align: center; min-width: 104px; }
+  .stat b { display: block; font-size: 26px; }
+  .stat small { color: #9fc7e8; text-transform: uppercase; letter-spacing: .12em; font-size: 11px; }
+  #arena { position: relative; width: min(920px, 96vw); height: min(540px, 62vh); background:
+           radial-gradient(ellipse at 50% 120%, #123a5e 0%, #081a2e 55%, #050f1a 100%);
+           border: 2px solid #1d4a73; border-radius: 18px; overflow: hidden; cursor: crosshair; touch-action: manipulation; }
+  .target { position: absolute; border-radius: 50%; border: none; cursor: pointer; transform: translate(-50%,-50%);
+            background: radial-gradient(circle, #fff 0 18%, #38b6ff 19% 45%, #0b5f9e 46% 70%, #eaf6ff 71% 100%);
+            box-shadow: 0 0 22px rgba(56,182,255,.75); animation: pop .18s ease-out; }
+  .target.gold { background: radial-gradient(circle, #fff8e1 0 18%, #ffd54a 19% 50%, #e08a00 51% 100%);
+                 box-shadow: 0 0 30px rgba(255,213,74,.95); }
+  .target.bomb { background: radial-gradient(circle, #ffb3b3 0 15%, #e53935 16% 55%, #7f1010 56% 100%);
+                 box-shadow: 0 0 24px rgba(229,57,53,.8); }
+  @keyframes pop { from { scale: .3; } to { scale: 1; } }
+  .floater { position: absolute; transform: translate(-50%,-50%); font-weight: 800; font-size: 22px; pointer-events: none;
+             animation: rise .7s ease-out forwards; text-shadow: 0 2px 8px #000; }
+  @keyframes rise { to { transform: translate(-50%,-160%); opacity: 0; } }
+  #overlay { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 14px; align-items: center;
+             justify-content: center; background: rgba(4,14,24,.72); text-align: center; padding: 20px; }
+  #overlay h2 { font-size: clamp(26px, 5vw, 42px); }
+  #overlay p { color: #c6e4fa; max-width: 560px; line-height: 1.5; }
+  button.cta { background: #38b6ff; color: #04263f; border: none; border-radius: 999px; padding: 14px 38px;
+               font-size: 20px; font-weight: 800; cursor: pointer; }
+  button.cta:hover { background: #6cc9ff; }
+  .hidden { display: none !important; }
+  footer { color: #6d93b5; margin-top: 12px; font-size: 13px; text-align: center; }
+</style>
+</head>
+<body>
+<h1>SKY <span>RUSH</span></h1>
+<p class="tag">45 seconds. Tap the targets. Chain combos. Don't touch the red ones.</p>
+<div id="hud">
+  <div class="stat"><small>Score</small><b id="score">0</b></div>
+  <div class="stat"><small>Time</small><b id="time">45</b></div>
+  <div class="stat"><small>Combo</small><b id="combo">x1</b></div>
+  <div class="stat"><small>Best</small><b id="best">0</b></div>
+</div>
+<div id="arena">
+  <div id="overlay">
+    <h2 id="ovTitle">Ready?</h2>
+    <p id="ovText">Blue target <b>+1</b> &middot; Gold target <b>+5</b> &middot; Red target <b>&minus;3 and combo reset</b>.<br>
+    Every 5 hits in a row raises your combo multiplier. Misses break the chain.</p>
+    <div id="board" style="color:#c6e4fa;font-size:15px;line-height:1.6"></div>
+    <button class="cta" id="startBtn">▶ START</button>
+  </div>
+</div>
+<footer>Built for a 45-second event-booth round — no tutorial, no install, works with mouse or touch.</footer>
+<script>
+"use strict";
+const arena = document.getElementById("arena");
+const overlay = document.getElementById("overlay");
+const el = id => document.getElementById(id);
+const ROUND = 45;
+let score = 0, timeLeft = ROUND, streak = 0, hits = 0, shots = 0, timer, spawner, playing = false, t0 = 0, pausedAt = 0;
+let best = Number(localStorage.getItem("skyRushBest") || 0);
+el("best").textContent = best;
+
+const mult = () => 1 + Math.floor(streak / 5);
+function hud() {
+  el("score").textContent = score;
+  el("time").textContent = Math.max(0, Math.ceil(timeLeft));
+  el("combo").textContent = "x" + mult();
+  el("best").textContent = best;
+}
+function floater(x, y, text, color) {
+  const f = document.createElement("div");
+  f.className = "floater"; f.textContent = text; f.style.color = color;
+  f.style.left = x + "px"; f.style.top = y + "px";
+  arena.appendChild(f); setTimeout(() => f.remove(), 720);
+}
+function spawn() {
+  if (!playing) return;
+  const r = Math.random();
+  const kind = r < 0.12 ? "gold" : r < 0.27 ? "bomb" : "normal";
+  const size = kind === "gold" ? 54 : 64 + Math.random() * 36;
+  const t = document.createElement("button");
+  t.className = "target" + (kind === "normal" ? "" : " " + kind);
+  t.style.width = t.style.height = size + "px";
+  const pad = size / 2 + 8;
+  t.style.left = (pad + Math.random() * (arena.clientWidth - pad * 2)) + "px";
+  t.style.top = (pad + Math.random() * (arena.clientHeight - pad * 2)) + "px";
+  t.setAttribute("aria-label", kind + " target");
+  const life = Math.max(650, 1500 - (ROUND - timeLeft) * 18);
+  const expire = setTimeout(() => { t.remove(); }, life);
+  t.addEventListener("pointerdown", ev => {
+    ev.stopPropagation();
+    if (!playing) return;
+    clearTimeout(expire); t.remove(); shots++;
+    const rect = arena.getBoundingClientRect();
+    const x = ev.clientX - rect.left, y = ev.clientY - rect.top;
+    if (kind === "bomb") {
+      score = Math.max(0, score - 3); streak = 0;
+      floater(x, y, "-3", "#ff6b6b");
+    } else {
+      hits++; streak++;
+      const pts = (kind === "gold" ? 5 : 1) * mult();
+      score += pts;
+      floater(x, y, "+" + pts, kind === "gold" ? "#ffd54a" : "#7dd7ff");
+    }
+    hud();
+  });
+  arena.appendChild(t);
+}
+arena.addEventListener("pointerdown", () => {
+  if (!playing) return;
+  shots++; streak = 0; hud();
+});
+function board(){const b=JSON.parse(localStorage.getItem("skyRushBoard")||"[]");
+ el("board").innerHTML=b.length?("<b>🏆 Booth Top 10</b><br>"+b.map((r,i)=>(i+1)+". "+r.n+" — "+r.s).join(" &middot; ")):"";}
+function end() {
+  playing = false;
+  clearInterval(timer); clearInterval(spawner);
+  arena.querySelectorAll(".target").forEach(t => t.remove());
+  const acc = shots ? Math.round(100 * hits / shots) : 0;
+  const rank = score >= 90 ? "S — Pro reflexes!" : score >= 65 ? "A — Booth champion" :
+               score >= 45 ? "B — Sharp!" : score >= 25 ? "C — Warming up" : "D — One more round?";
+  if (score > best) { best = score; localStorage.setItem("skyRushBest", best); }
+  el("ovTitle").textContent = "⏱ Time! Score: " + score;
+  el("ovText").innerHTML = "Rank <b>" + rank + "</b> &middot; Accuracy <b>" + acc + "%</b> (" +
+    hits + "/" + shots + ") &middot; Best <b>" + best + "</b><br>Think you can beat it? Run it back.";
+  const b=JSON.parse(localStorage.getItem("skyRushBoard")||"[]");
+  if(score>0&&(b.length<10||score>b[b.length-1].s)){const n=(prompt("Top score! Enter 3-letter initials:","AAA")||"AAA").toUpperCase().replace(/[^A-Z0-9]/g,"").slice(0,3)||"AAA";
+   b.push({n,s:score});b.sort((a,c)=>c.s-a.s);localStorage.setItem("skyRushBoard",JSON.stringify(b.slice(0,10)));}
+  board();
+  el("startBtn").textContent = "↻ PLAY AGAIN";
+  overlay.classList.remove("hidden");
+  hud();
+}
+function start() {
+  score = 0; timeLeft = ROUND; streak = 0; hits = 0; shots = 0; playing = true;
+  overlay.classList.add("hidden");
+  arena.querySelectorAll(".target").forEach(t => t.remove());
+  hud(); spawn(); spawn();
+  spawner = setInterval(spawn, 620);
+  t0 = performance.now();
+  timer = setInterval(() => {
+    timeLeft = ROUND - (performance.now() - t0) / 1000;
+    if (timeLeft <= 0) { timeLeft = 0; hud(); end(); } else hud();
+  }, 100);
+}
+el("startBtn").addEventListener("click", start);
+document.addEventListener("keydown", e => {
+  if ((e.code === "Space" || e.code === "Enter") && !playing) { e.preventDefault(); start(); }
+});
+document.addEventListener("visibilitychange",()=>{if(!playing)return;
+ if(document.hidden){pausedAt=performance.now();clearInterval(timer);clearInterval(spawner);}
+ else{t0+=performance.now()-pausedAt;spawner=setInterval(spawn,620);
+  timer=setInterval(()=>{timeLeft=ROUND-(performance.now()-t0)/1000;
+   if(timeLeft<=0){timeLeft=0;hud();end();}else hud();},100);}});
+board(); hud();
+</script>
+</body>
+</html>
