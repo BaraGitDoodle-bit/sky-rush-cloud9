@@ -65,16 +65,17 @@ const arena = document.getElementById("arena");
 const overlay = document.getElementById("overlay");
 const el = id => document.getElementById(id);
 const ROUND = 45;
+const num = (v, fallback = 0) => { const n = Number(v); return Number.isFinite(n) ? n : fallback; };
 let score = 0, timeLeft = ROUND, streak = 0, hits = 0, shots = 0, timer, spawner, playing = false, t0 = 0, pausedAt = 0;
-let best = Number(localStorage.getItem("skyRushBest") || 0);
+let best = num(localStorage.getItem("skyRushBest"), 0);
 el("best").textContent = best;
 
-const mult = () => 1 + Math.floor(streak / 5);
+const mult = () => 1 + Math.floor(num(streak) / 5);
 function hud() {
-  el("score").textContent = score;
-  el("time").textContent = Math.max(0, Math.ceil(timeLeft));
+  el("score").textContent = num(score);
+  el("time").textContent = Math.max(0, Math.ceil(num(timeLeft, ROUND)));
   el("combo").textContent = "x" + mult();
-  el("best").textContent = best;
+  el("best").textContent = num(best);
 }
 function floater(x, y, text, color) {
   const f = document.createElement("div");
@@ -119,20 +120,22 @@ arena.addEventListener("pointerdown", () => {
   if (!playing) return;
   shots++; streak = 0; hud();
 });
-function board(){const b=JSON.parse(localStorage.getItem("skyRushBoard")||"[]");
+function boardList(){try{const b=JSON.parse(localStorage.getItem("skyRushBoard")||"[]");return Array.isArray(b)?b:[];}catch(e){return [];}}
+function board(){const b=boardList();
  el("board").innerHTML=b.length?("<b>🏆 Booth Top 10</b><br>"+b.map((r,i)=>(i+1)+". "+r.n+" — "+r.s).join(" &middot; ")):"";}
 function end() {
   playing = false;
   clearInterval(timer); clearInterval(spawner);
   arena.querySelectorAll(".target").forEach(t => t.remove());
-  const acc = shots ? Math.round(100 * hits / shots) : 0;
+  const shotsN = num(shots), hitsN = num(hits);
+  const acc = shotsN ? Math.round(100 * hitsN / shotsN) : 0;
   const rank = score >= 90 ? "S — Pro reflexes!" : score >= 65 ? "A — Booth champion" :
                score >= 45 ? "B — Sharp!" : score >= 25 ? "C — Warming up" : "D — One more round?";
   if (score > best) { best = score; localStorage.setItem("skyRushBest", best); }
-  el("ovTitle").textContent = "⏱ Time! Score: " + score;
+  el("ovTitle").textContent = "⏱ Time! Score: " + num(score);
   el("ovText").innerHTML = "Rank <b>" + rank + "</b> &middot; Accuracy <b>" + acc + "%</b> (" +
-    hits + "/" + shots + ") &middot; Best <b>" + best + "</b><br>Think you can beat it? Run it back.";
-  const b=JSON.parse(localStorage.getItem("skyRushBoard")||"[]");
+    hitsN + "/" + shotsN + ") &middot; Best <b>" + num(best) + "</b><br>Think you can beat it? Run it back.";
+  const b=boardList();
   if(score>0&&(b.length<10||score>b[b.length-1].s)){const n=(prompt("Top score! Enter 3-letter initials:","AAA")||"AAA").toUpperCase().replace(/[^A-Z0-9]/g,"").slice(0,3)||"AAA";
    b.push({n,s:score});b.sort((a,c)=>c.s-a.s);localStorage.setItem("skyRushBoard",JSON.stringify(b.slice(0,10)));}
   board();
